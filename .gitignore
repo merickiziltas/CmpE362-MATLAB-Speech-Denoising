@@ -1,0 +1,9 @@
+*.asv
+*.m~
+*.aux
+*.log
+*.out
+*.synctex.gz
+slprj/
+.DS_Store
+Thumbs.db

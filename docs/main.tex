@@ -1,0 +1,160 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=19mm]{geometry}
+\usepackage{amsmath,booktabs,graphicx,xcolor}
+\usepackage[font=small,labelfont=bf,skip=4pt]{caption}
+
+\definecolor{navy}{HTML}{183B56}
+\definecolor{muted}{HTML}{4D6272}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4.5pt}
+\newcommand{\reportsection}[1]{\par\medskip{\large\bfseries\color{navy}#1}\par\smallskip}
+\newcommand{\projectplot}[3]{%
+  \begin{figure}[!ht]
+    \centering
+    \includegraphics[width=\linewidth,height=#2,keepaspectratio]{#1}
+    \caption{#3}
+  \end{figure}
+}
+
+\begin{document}
+{\small\bfseries\color{muted} CMPE 362 Project \hfill Ahmet Meri\c{c} K\i z\i lta\c{s} \textbar{} 2022400225}\par
+{\color{navy}\rule{\linewidth}{0.65pt}}\par
+{\LARGE\bfseries\color{navy} Speech Noise Removal in MATLAB}\par
+
+\reportsection{Goal and recordings}
+I used MATLAB to reduce five types of noise and keep the speech clear. The dataset ZIP
+contains five noisy versions of the same speech and one clean reference file named
+\texttt{noisy\_speech.wav}. All six recordings are 16-bit mono WAV files sampled at
+16 kHz and last 4.57 seconds (73,142 samples).
+
+\projectplot{images/input_signals.png}{122mm}{Waveforms and FFT magnitudes for all six recordings. Each column uses the same scale.}
+
+\reportsection{Filters}
+\textbf{FIR and IIR band-pass.} Most speech energy sits between 80 and 3800 Hz. At 16 kHz,
+a low-order FIR filter has a wide transition band and weakens low voice tones around 100 Hz.
+I therefore used an order-320 Hamming FIR filter on 80--3800 Hz, and I also tested an
+8th-order Butterworth IIR band-pass filter designed with \texttt{butter(4, ..., 'bandpass')}
+on the same band. I ran each filter forward and backward with \texttt{filtfilt} so the
+output stayed in time with the reference.
+
+\textbf{Median click filter.} For each sample, I found the middle value of three nearby
+samples with \texttt{medfilt1}. I replaced the sample only when its jump from that middle
+value was at least 0.18 and more than 4.5 times the average step size in the surrounding
+41 samples. This removes isolated clicks while keeping normal speech peaks safe.
+
+\textbf{Short-time Fourier transform (STFT).} I split the sound into 25 ms Hann frames
+with 10 ms steps. I used the quietest 20\% of frames to estimate the noise power at each
+frequency, reduced the noise in every frame, and joined the frames back together.
+
+\clearpage
+\reportsection{Results}
+I measured the signal-to-noise ratio (SNR) before and after filtering, where $s[n]$ is
+the clean reference and $y[n]$ is the noisy or filtered signal:
+\[
+  \mathrm{SNR}=10\log_{10}
+    \frac{\sum_n s[n]^2}{\sum_n \bigl(y[n]-s[n]\bigr)^2}.
+\]
+In the five noisy files, 26.5\% to 39.7\% of the samples hit the maximum or minimum WAV
+limit ($\pm 1$). This clipping flattened many wave peaks. The noisy files are also much
+louder than the reference, so the raw input SNR is negative ($-5.26$ to $-2.42$ dB), and
+my exported WAV files have 1.35 to 2.20 times the RMS level of the reference. To compare
+waveform quality without loudness differences, I also computed a level-matched SNR using
+one scale factor per signal only for scoring.
+
+{\footnotesize
+\begin{center}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+ & \multicolumn{1}{c}{Clipped} & \multicolumn{4}{c}{Raw SNR (dB)} &
+    \multicolumn{4}{c}{Level-matched SNR (dB)} \\
+\cmidrule(lr){3-6}\cmidrule(lr){7-10}
+Noise & samples & Before & FIR & Median & STFT & Before & FIR & Median & STFT \\
+\midrule
+White     & 33.5\% & $-5.26$ & 3.20 & $-5.24$ & \textbf{4.22} & 3.78 & 5.07 & 3.81 & \textbf{7.74} \\
+Pink      & 32.9\% & $-5.21$ & \textbf{3.56} & $-5.21$ & 3.20 & 3.76 & 4.99 & 3.76 & \textbf{6.03} \\
+Impulsive & 26.5\% & $-2.42$ & \textbf{4.30} & $-2.39$ & 1.41 & 8.60 & 8.11 & 8.70 & \textbf{8.82} \\
+Babble    & 39.7\% & $-4.53$ & \textbf{3.22} & $-4.53$ & 0.21 & 6.57 & 6.50 & 6.56 & \textbf{6.84} \\
+Street    & 39.7\% & $-4.53$ & \textbf{2.91} & $-4.53$ & 0.01 & 6.58 & 6.52 & 6.57 & \textbf{6.85} \\
+\bottomrule
+\end{tabular}
+\par\smallskip Bold numbers mark the highest score in each group (raw and level-matched).
+\end{center}
+}
+
+Which filter ranks first depends on the metric. In raw SNR, FIR is highest on four files
+because filtering clipped flat-tops creates small overshoots, so safe WAV scaling lowers
+the overall volume closer to the quieter reference. When loudness is matched, STFT ranks
+first on all five files, the FIR filter raises the matched SNR by more than 1.2 dB for
+both white and pink noise, and Median raises impulsive SNR from 8.60 to 8.70 dB while
+changing only 68 samples.
+
+\projectplot{images/before_after.png}{73mm}{Short parts of two recordings before and after filtering on matching time and amplitude scales.}
+
+\reportsection{Filter order and bandwidth}
+{\footnotesize
+\begin{center}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lrrrrr}
+\toprule
+Design & Mean raw $\Delta$ & Mean matched $\Delta$ & White matched & Pink matched & Clean ref.\ SNR \\
+\midrule
+FIR, order 80, 80--3800 Hz             & $+8.16$ dB & $-0.22$ dB & 4.42 dB & 4.31 dB & 11.10 dB \\
+FIR, order 320, 80--3800 Hz            & $+7.83$ dB & $+0.38$ dB & 5.07 dB & 4.99 dB & 14.09 dB \\
+FIR, order 320, 80--5000 Hz            & $+8.18$ dB & $+0.34$ dB & 4.57 dB & 4.95 dB & 15.53 dB \\
+Butterworth IIR (order 8), 80--3800 Hz & $+6.73$ dB & $+0.54$ dB & 5.31 dB & 5.03 dB & 15.05 dB \\
+\bottomrule
+\end{tabular}
+\end{center}
+}
+Order 80 had a wide cutoff and lost low voice energy, lowering average matched SNR.
+Raising the FIR order to 320 gave a sharper cutoff, protected the voice (14.09 dB on the
+reference), and improved the noisy scores. Widening the band to 5000 Hz reduced voice
+distortion on the clean reference (15.53 dB) but let in extra high-frequency hiss on white
+noise. The Butterworth band-pass filter designed with \texttt{butter(4, ...)} (order 8)
+reached similar sharpness and slightly higher matched SNR ($+0.54$ dB) with far fewer
+coefficients.
+
+\clearpage
+\reportsection{Spectrograms and discussion}
+A spectrogram shows how signal energy changes across time and frequency. Brighter colors
+show stronger energy. All six panels below share the same dB color scale.
+
+\projectplot{images/spectrograms.png}{103mm}{Clean reference, noisy input, and exported denoised output for white and impulsive noise.}
+
+\textbf{Which noise types were easiest or hardest to reduce?} Steady noise was the easiest
+to reduce: STFT raised matched SNR by 3.96 dB on white noise and 2.27 dB on pink noise.
+However, white and pink noise started with much louder background noise than the other
+files (matched input SNR near 3.8 dB vs.\ 6.6--8.6 dB), so among the five final denoised
+files, \texttt{denoised\_white.wav} and \texttt{denoised\_pink.wav} still have the most
+audible background noise. Babble and street noise were much harder to clean and showed
+small gains of about 0.27 dB each because they change over time, sit inside the same
+80--3800 Hz band as speech, and have nearly 40\% clipped samples. In impulsive noise,
+overall matched SNR also changed only slightly ($+0.10$ dB with Median, $+0.22$ dB with
+STFT) because 26.5\% clipping already changed the wave shape, and that distortion remained
+even after the clicks were removed.
+
+\textbf{White and pink listening check.} In white noise, Median sounded almost the same as
+the input, and FIR made the speech muffled and quieter. STFT gave the clearest improvement,
+though a steady hiss was still easy to hear in the background and during pauses. Pink noise
+started with a loud, muffled roar instead of a sharp hiss. Again, Median sounded like the
+input and FIR made both the noise and the voice quieter, while STFT reduced the roar well
+and made the speech close to clear.
+
+\textbf{Impulsive, babble, and street listening check.} In impulsive noise, FIR softened
+the clicks but made the voice dull. Median worked very well: it removed the sharp clicks
+while keeping the voice clear (see Figures 2 and 3). STFT kept the voice clear too, but the
+clicks were still audible, so I exported Median for \texttt{denoised\_impulsive.wav} and
+STFT for the other four files. Babble and street noise gave the same result to my ears:
+FIR made the voice muffled, Median sounded like the input, and STFT sounded only slightly
+cleaner.
+
+\textbf{Nonlinear and time-frequency filters vs.\ classical FIR/IIR.} Fixed FIR and IIR
+filters only block frequencies outside their passband, so cutting high noise also makes the
+voice sound dull, and in-band noise stays. Nonlinear median filtering works much better than
+linear filters for short time clicks, while time-frequency STFT works best for continuous
+noise across the spectrum.
+
+\end{document}
